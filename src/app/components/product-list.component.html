@@ -1,0 +1,27 @@
+<div class="product-list-container">
+  <header class="header">
+    <h1>Our Products</h1>
+    <a routerLink="/basket" class="basket-summary" *ngIf="basket$ | async as basket">
+      <span class="basket-count">🛒 {{ basket?.items?.length }} items</span>
+      <span class="basket-total">₹{{ basket?.totalPrice?.toFixed(2) }}</span>
+    </a>
+  </header>
+
+  <div *ngIf="loading" class="loading">Loading products...</div>
+  <div *ngIf="error" class="error">{{ error }} <button (click)="loadProducts()">Retry</button></div>
+  <div *ngIf="!loading && !error && products.length === 0" class="no-products">No products available</div>
+
+  <div *ngIf="!loading && !error" class="products-grid">
+    <div *ngFor="let product of products" class="product-card">
+      <img [src]="product.imageUrl" [alt]="product.name" class="product-image" />
+      <div class="product-info">
+        <h2 class="product-name">{{ product.name }}</h2>
+        <p class="product-summary">{{ product.summary }}</p>
+        <p class="product-price">₹{{ product.price }}</p>
+        <p class="product-brand">Brand: {{ product.brands?.name }}</p>
+        <p class="product-type">Type: {{ product.types?.name }}</p>
+        <button class="add-to-basket-btn" (click)="addToBasket(product)">Add to Basket</button>
+      </div>
+    </div>
+  </div>
+</div>

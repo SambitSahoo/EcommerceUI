@@ -1,0 +1,58 @@
+<div class="orders-list-container">
+  <h1>My Orders</h1>
+
+  <div *ngIf="loading" class="loading">
+    Loading orders...
+  </div>
+
+  <div *ngIf="error" class="error">
+    {{ error }}
+    <button (click)="loadOrders()">Retry</button>
+  </div>
+
+  <div *ngIf="!loading && !error && orders.length === 0" class="no-orders">
+    No orders found
+  </div>
+
+  <div *ngIf="!loading && !error && orders.length > 0" class="orders-table">
+    <table>
+      <thead>
+        <tr>
+          <th>Order ID</th>
+          <th>Date</th>
+          <th>Items</th>
+          <th>Total Price</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let order of orders" class="order-row">
+          <td class="order-id">#{{ order.id }}</td>
+          <td class="order-date">{{ order.createdDate | date: 'short' }}</td>
+          <td class="order-items">{{ order.orderItems.length }} item(s)</td>
+          <td class="order-total">${{ order.totalPrice.toFixed(2) }}</td>
+          <td class="order-status">
+            <span [class]="'status-badge status-' + (order.status || 'pending')">
+              {{ order.status || 'Pending' }}
+            </span>
+          </td>
+          <td class="order-actions">
+            <button 
+              class="btn-view"
+              (click)="getOrderById(order.id)"
+              title="View Order Details">
+              View
+            </button>
+            <button 
+              class="btn-delete"
+              (click)="deleteOrder(order.id)"
+              title="Delete Order">
+              Delete
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
