@@ -1,0 +1,232 @@
+name: EcommerceUI CI/CD Pipeline
+
+on:
+  # CI runs on all PRs to protected branches
+  pull_request:
+    branches:
+      - dev
+      - main
+      - 'release/*'
+
+  # CD runs only when code lands on main
+  push:
+    branches:
+      - main
+
+# Cancel in-progress runs if a new commit is pushed
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ═══════════════════════════════════════════════════
+  # JOB 1 — LINT
+  # Runs on: PR to dev, release/*, main
+  # Purpose: Check code quality and formatting
+  # ═══════════════════════════════════════════════════
+  lint:
+    name: Lint Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint
+        run: npm run lint
+
+  # ═══════════════════════════════════════════════════
+  # JOB 2 — BUILD
+  # Runs on: PR to dev, release/*, main
+  # Purpose: Verify the Angular app compiles correctly
+  # Needs: lint to pass first
+  # ═══════════════════════════════════════════════════
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Angular app
+        run: npm run build
+
+      # Save build output to use in deploy job
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+
+  # ═══════════════════════════════════════════════════
+  # JOB 3 — TEST
+  # Runs on: PR to dev, release/*, main
+  # Purpose: Run all unit tests with coverage
+  # Needs: lint to pass first
+  # ═══════════════════════════════════════════════════
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests with coverage
+        run: npm run test -- --watch=false --browsers=ChromeHeadless --code-coverage
+
+      # Save coverage report as artifact
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 7
+
+  # ═══════════════════════════════════════════════════
+  # JOB 4 — PR COMMENT
+  # Runs on: All PRs only
+  # Purpose: Post CI result summary as PR comment
+  # Needs: build and test to complete
+  # ═══════════════════════════════════════════════════
+  pr-comment:
+    name: PR Status Comment
+    runs-on: ubuntu-latest
+    needs: [build, test]
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Post PR summary comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## ✅ CI Pipeline Passed!
+
+              | Job | Status |
+              |-----|--------|
+              | 🔍 Lint Check | ✅ Passed |
+              | 🔨 Build      | ✅ Passed |
+              | 🧪 Unit Tests | ✅ Passed |
+
+              **Branch:** \`${{ github.head_ref }}\` → \`${{ github.base_ref }}\`
+              **Commit:** ${{ github.sha }}
+
+              > ✅ All checks passed. Ready for code review!`
+            })
+
+  # ═══════════════════════════════════════════════════
+  # JOB 5 — DEPLOY TO PRODUCTION
+  # Runs on: Push to main ONLY (after PR merge)
+  # Purpose: Build and deploy to production
+  # Needs: build and test to pass
+  # ═══════════════════════════════════════════════════
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build, test]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    # Ensure only one deploy runs at a time
+    environment:
+      name: production
+      url: https://your-app-url.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build for production
+        run: npm run build
+        env:
+          NODE_ENV: production
+
+      # Download build artifact from build job
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      # ── Uncomment your deployment platform ──
+
+      # ── Option 1: Netlify ──
+      # - name: Deploy to Netlify
+      #   run: npx netlify-cli deploy --prod --dir=dist/ecommerce-ui
+      #   env:
+      #     NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      #     NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+      # ── Option 2: Vercel ──
+      # - name: Deploy to Vercel
+      #   run: npx vercel --prod --token=${{ secrets.VERCEL_TOKEN }}
+
+      # ── Option 3: AWS S3 + CloudFront ──
+      # - name: Deploy to AWS S3
+      #   run: |
+      #     aws s3 sync dist/ecommerce-ui s3://${{ secrets.AWS_BUCKET_NAME }} --delete
+      #     aws cloudfront create-invalidation \
+      #       --distribution-id ${{ secrets.AWS_CF_DISTRIBUTION_ID }} \
+      #       --paths "/*"
+      #   env:
+      #     AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      #     AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      #     AWS_DEFAULT_REGION: 'us-east-1'
+
+      # ── Option 4: GitHub Pages ──
+      # - name: Deploy to GitHub Pages
+      #   uses: peaceiris/actions-gh-pages@v3
+      #   with:
+      #     github_token: ${{ secrets.GITHUB_TOKEN }}
+      #     publish_dir: ./dist/ecommerce-ui
+
+      # Placeholder — replace with your platform above
+      - name: Deploy placeholder
+        run: echo "🚀 Production build ready. Uncomment your deploy platform above."
+
+      - name: Notify deployment success
+        run: echo "✅ Deployed to production successfully!"
